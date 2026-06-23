@@ -222,6 +222,7 @@ export interface Translations {
       archivedChats: string
       about: string
       notifications: string
+      customProviders: string
     }
     notifications: {
       title: string
@@ -242,6 +243,42 @@ export interface Translations {
       completionSoundDesc: string
       completionSoundPreview: string
     }
+    customProviders: {
+      title: string
+      intro: string
+      add: string
+      edit: string
+      delete: string
+      save: string
+      cancel: string
+      test: string
+      testing: string
+      testOk: string
+      testFailed: string
+      empty: string
+      active: string
+      useCurrent: string
+      setModelOk: (name: string) => string
+      saving: string
+      saved: string
+      loadFailed: string
+      saveFailed: string
+      confirmDelete: (name: string) => string
+      fieldName: string
+      hintName: string
+      fieldModel: string
+      fieldBaseUrl: string
+      fieldApiKey: string
+      placeholderApiKey: string
+      fieldApiMode: string
+      apiModeDesc: string
+      modes: Record<'anthropic_messages' | 'chat_completions' | 'codex_responses', string>
+      errName: string
+      errNameChars: string
+      errDuplicate: string
+      errBaseUrl: string
+      errModel: string
+    }
     sections: Record<string, string>
     searchPlaceholder: Record<'about' | 'config' | 'gateway' | 'keys' | 'mcp' | 'sessions', string>
     modeOptions: Record<'light' | 'dark' | 'system', ModeOptionCopy>
@@ -254,6 +291,12 @@ export interface Translations {
       toolViewDesc: string
       translucencyTitle: string
       translucencyDesc: string
+      fontScaleTitle: string
+      fontScaleDesc: string
+      fontScaleSmall: string
+      fontScaleDefault: string
+      fontScaleLarge: string
+      fontScaleXLarge: string
       product: string
       productDesc: string
       technical: string

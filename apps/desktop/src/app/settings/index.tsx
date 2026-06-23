@@ -16,6 +16,7 @@ import { OverlayView } from '../overlays/overlay-view'
 import { AboutSettings } from './about-settings'
 import { AppearanceSettings } from './appearance-settings'
 import { ConfigSettings } from './config-settings'
+import { CustomProviderSettings } from './custom-provider-settings'
 import { SECTIONS } from './constants'
 import { GatewaySettings } from './gateway-settings'
 import { KEYS_VIEWS, KeysSettings, type KeysView } from './keys-settings'
@@ -28,6 +29,7 @@ import type { SettingsPageProps, SettingsView as SettingsViewId } from './types'
 const SETTINGS_VIEWS: readonly SettingsViewId[] = [
   ...SECTIONS.map(s => `config:${s.id}` as SettingsViewId),
   'providers',
+  'customProviders',
   'gateway',
   'keys',
   'mcp',
@@ -135,6 +137,12 @@ export function SettingsView({ gateway, onClose, onConfigSaved, onMainModelChang
             </div>
           )}
           <OverlayNavItem
+            active={activeView === 'customProviders'}
+            icon={Sparkles}
+            label={t.settings.nav.customProviders}
+            onClick={() => setActiveView('customProviders')}
+          />
+          <OverlayNavItem
             active={activeView === 'gateway'}
             icon={Globe}
             label={t.settings.nav.gateway}
@@ -229,6 +237,8 @@ export function SettingsView({ gateway, onClose, onConfigSaved, onMainModelChang
             />
           ) : activeView === 'providers' ? (
             <ProvidersSettings onClose={onClose} onViewChange={setProviderView} view={providerView} />
+          ) : activeView === 'customProviders' ? (
+            <CustomProviderSettings />
           ) : activeView === 'keys' ? (
             <KeysSettings view={keysView} />
           ) : activeView === 'mcp' ? (

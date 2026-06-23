@@ -11,19 +11,62 @@ import {
   getHermesConfigDefaults,
   getHermesConfigRecord,
   getHermesConfigSchema,
-  saveHermesConfig
+  saveHermesConfig,
+  testStt
 } from '@/hermes'
 import { useI18n } from '@/i18n'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { notify, notifyError } from '@/store/notifications'
 import type { ConfigFieldSchema, HermesConfigRecord } from '@/types/hermes'
 
-import { CONTROL_TEXT, EMPTY_SELECT_VALUE, FIELD_DESCRIPTIONS, FIELD_LABELS, SECTIONS } from './constants'
+import { CONTROL_TEXT, EMPTY_SELECT_VALUE, FIELD_DESCRIPTIONS, FIELD_LABELS, FIELD_VISIBILITY, SECTIONS } from './constants'
 import { fieldCopyForSchemaKey } from './field-copy'
 import { enumOptionsFor, getNested, prettyName, setNested } from './helpers'
 import { ModelSettings } from './model-settings'
 import { EmptyState, ListRow, LoadingState, SettingsContent } from './primitives'
 import { ProviderConfigPanel } from './provider-config-panel'
+
+// Build the dropdown options for ``stt.openai.custom_provider`` from the
+// user's ``custom_providers`` list. Each entry surfaces as ``custom:<name>``
+// (the same slug the backend resolver expects). A leading empty option means
+// "use the official OpenAI endpoint" (the default).
+function customProviderSttOptions(config: HermesConfigRecord | null): string[] {
+  const providers = config?.custom_providers
+  if (!Array.isArray(providers)) {
+    return ['']
+  }
+  const slugs = providers
+    .map(p => {
+      if (!p || typeof p !== 'object') {
+        return ''
+      }
+      const name = String((p as { name?: unknown }).name ?? '').trim()
+      return name ? `custom:${name}` : ''
+    })
+    .filter(Boolean)
+  return ['', ...slugs]
+}
+
+// Friendly labels for the dropdown above: show the bare provider name instead
+// of the ``custom:`` slug so the list reads naturally.
+function customProviderSttLabels(config: HermesConfigRecord | null): Record<string, string> {
+  const providers = config?.custom_providers
+  const labels: Record<string, string> = { '': 'OpenAI (official)' }
+  if (!Array.isArray(providers)) {
+    return labels
+  }
+  for (const p of providers) {
+    if (!p || typeof p !== 'object') {
+      continue
+    }
+    const name = String((p as { name?: unknown }).name ?? '').trim()
+    if (name) {
+      labels[`custom:${name}`] = name
+    }
+  }
+  return labels
+}
 
 function ConfigField({
   schemaKey,
@@ -92,9 +135,7 @@ function ConfigField({
             <SelectItem key={option || EMPTY_SELECT_VALUE} value={option || EMPTY_SELECT_VALUE}>
               {option
                 ? (optionLabels?.[option] ?? prettyName(option))
-                : schemaKey === 'display.personality'
-                  ? c.none
-                  : c.noneParen}
+                : optionLabels?.[''] ?? (schemaKey === 'display.personality' ? c.none : c.noneParen)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -200,6 +241,27 @@ export function ConfigSettings({
   const [elevenLabsVoiceLabels, setElevenLabsVoiceLabels] = useState<Record<string, string>>({})
   const saveVersionRef = useRef(0)
   const [saveVersion, setSaveVersion] = useState(0)
+  const [sttTest, setSttTest] = useState<{ kind: 'idle' | 'testing' } | { kind: 'done'; ok: boolean; message: string }>({ kind: 'idle' })
+
+  const runSttTest = async () => {
+    setSttTest({ kind: 'testing' })
+    try {
+      const result = await testStt()
+      if (result.ok) {
+        setSttTest({
+          kind: 'done',
+          ok: true,
+          message: result.transcript
+            ? `OK — provider "${result.provider}" returned: "${result.transcript.slice(0, 60)}"`
+            : `OK — provider "${result.provider}" accepted the request (empty transcript on sample audio is normal)`
+        })
+      } else {
+        setSttTest({ kind: 'done', ok: false, message: result.error || 'Transcription failed (no error detail)' })
+      }
+    } catch (err) {
+      setSttTest({ kind: 'done', ok: false, message: err instanceof Error ? err.message : String(err) })
+    }
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -278,9 +340,24 @@ export function ConfigSettings({
     }
 
     return new Map(
-      SECTIONS.map(s => [s.id, s.keys.flatMap(k => (schema[k] ? [[k, schema[k]] as [string, ConfigFieldSchema]] : []))])
+      SECTIONS.map(s => [
+        s.id,
+        s.keys.flatMap(k => {
+          if (!schema[k]) {
+            return []
+          }
+          // Hide fields whose provider isn't currently selected (e.g. only
+          // show tts.openai.* when tts.provider === 'openai'). Keeps the
+          // settings page focused on the active provider's sub-fields.
+          const isVisible = FIELD_VISIBILITY[k]
+          if (isVisible && config && !isVisible(config)) {
+            return []
+          }
+          return [[k, schema[k]] as [string, ConfigFieldSchema]]
+        })
+      ])
     )
-  }, [schema])
+  }, [schema, config])
 
   const fields = sectionFields.get(activeSectionId) ?? []
 
@@ -361,16 +438,42 @@ export function ConfigSettings({
                 enumOptions={
                   key === 'tts.elevenlabs.voice_id'
                     ? enumOptionsFor(key, getNested(config, key), config, elevenLabsVoiceOptions ?? undefined)
-                    : enumOptionsFor(key, getNested(config, key), config)
+                    : key === 'stt.openai.custom_provider'
+                      ? enumOptionsFor(key, getNested(config, key), config, customProviderSttOptions(config))
+                      : enumOptionsFor(key, getNested(config, key), config)
                 }
                 onChange={value => updateConfig(setNested(config, key, value))}
-                optionLabels={key === 'tts.elevenlabs.voice_id' ? elevenLabsVoiceLabels : undefined}
+                optionLabels={
+                  key === 'tts.elevenlabs.voice_id'
+                    ? elevenLabsVoiceLabels
+                    : key === 'stt.openai.custom_provider'
+                      ? customProviderSttLabels(config)
+                      : undefined
+                }
                 schema={field}
                 schemaKey={key}
                 value={getNested(config, key)}
               />
               {key === 'memory.provider' && typeof getNested(config, key) === 'string' && getNested(config, key) ? (
                 <ProviderConfigPanel provider={String(getNested(config, key))} />
+              ) : null}
+              {key === 'stt.openai.model' ? (
+                <div className="mt-2 flex flex-col gap-2 px-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-fit"
+                    disabled={sttTest.kind === 'testing'}
+                    onClick={() => void runSttTest()}
+                  >
+                    {sttTest.kind === 'testing' ? 'Testing…' : 'Test transcription'}
+                  </Button>
+                  {sttTest.kind === 'done' ? (
+                    <p className={cn('text-xs leading-relaxed', sttTest.ok ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400')}>
+                      {sttTest.message}
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
             </div>
           ))}

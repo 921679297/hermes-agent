@@ -1754,6 +1754,42 @@ def _resolve_openai_audio_client_config() -> tuple[str, str]:
     """Return direct OpenAI audio config or a managed gateway fallback."""
     stt_config = _load_stt_config()
     openai_cfg = stt_config.get("openai", {})
+    # A named custom_providers entry takes precedence — lets the user point
+    # STT at any OpenAI-compatible /audio/transcriptions endpoint (e.g.
+    # SiliconFlow's FunAudioLLM/SenseVoiceSmall) by selecting it in the
+    # settings UI instead of hand-filling base_url + api_key.
+    custom_provider_name = str(openai_cfg.get("custom_provider", "") or "").strip()
+    if custom_provider_name:
+        try:
+            from hermes_cli.runtime_provider import _get_named_custom_provider
+
+            entry = _get_named_custom_provider(custom_provider_name)
+        except Exception as exc:
+            raise ValueError(
+                f"stt.openai.custom_provider={custom_provider_name!r} could not be "
+                f"resolved: {exc}"
+            )
+        if not entry:
+            raise ValueError(
+                f"stt.openai.custom_provider={custom_provider_name!r} does not match "
+                f"any custom_providers entry in config.yaml"
+            )
+        cp_base = str(entry.get("base_url", "") or "").strip()
+        cp_key = str(entry.get("api_key", "") or "").strip()
+        if not cp_base:
+            raise ValueError(
+                f"custom provider {custom_provider_name!r} has no base_url"
+            )
+        if not cp_key:
+            # Some local/aggregator endpoints accept no auth, but surface the
+            # gap loudly rather than sending a placeholder that 401s.
+            logger.warning(
+                "stt.openai.custom_provider %r has no api_key — request will be "
+                "unauthenticated",
+                custom_provider_name,
+            )
+        return cp_key, cp_base
+
     cfg_api_key = openai_cfg.get("api_key", "")
     cfg_base_url = openai_cfg.get("base_url", "")
     if cfg_api_key:

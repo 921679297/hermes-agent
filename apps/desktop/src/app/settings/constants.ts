@@ -12,6 +12,9 @@ import {
   Wrench
 } from '@/lib/icons'
 import type { ThemeMode } from '@/themes/context'
+import type { HermesConfigRecord } from '@/types/hermes'
+
+import { getNested } from './helpers'
 
 import type { DesktopConfigSection } from './types'
 import { defineFieldCopy } from './field-copy'
@@ -265,12 +268,49 @@ export const ENUM_OPTIONS: Record<string, string[]> = {
     'piper'
   ],
   'stt.openai.model': ['whisper-1', 'gpt-4o-mini-transcribe', 'gpt-4o-transcribe'],
+  // Options for stt.openai.custom_provider are injected dynamically from the
+  // custom_providers list at the render site (config-settings.tsx). The empty
+  // base list here marks the field as an enum so it renders as a dropdown.
+  'stt.openai.custom_provider': [],
   'stt.mistral.model': ['voxtral-mini-latest', 'voxtral-mini-2602'],
   'tts.openai.model': ['gpt-4o-mini-tts', 'tts-1', 'tts-1-hd'],
   'tts.elevenlabs.model_id': ['eleven_multilingual_v2', 'eleven_turbo_v2_5', 'eleven_flash_v2_5'],
   // NeuTTS local inference device.
   'tts.neutts.device': ['cpu', 'cuda', 'mps'],
   'updates.non_interactive_local_changes': ['stash', 'discard']
+}
+
+/**
+ * Conditional field visibility — return false to hide a field based on the
+ * current config state. Omitting a key = always visible. Used by
+ * config-settings.tsx's sectionFields to show only the sub-fields relevant to
+ * the currently selected provider (e.g. only `tts.openai.*` when
+ * `tts.provider === 'openai'`), decluttering the settings page.
+ */
+export const FIELD_VISIBILITY: Record<string, (config: HermesConfigRecord) => boolean> = {
+  // STT — only the selected provider's sub-fields
+  'stt.openai.custom_provider': c => getNested(c, 'stt.provider') === 'openai',
+  'stt.openai.model': c => getNested(c, 'stt.provider') === 'openai',
+
+  // TTS — one predicate per provider block
+  'tts.edge.voice': c => getNested(c, 'tts.provider') === 'edge',
+  'tts.openai.model': c => getNested(c, 'tts.provider') === 'openai',
+  'tts.openai.voice': c => getNested(c, 'tts.provider') === 'openai',
+  'tts.elevenlabs.voice_id': c => getNested(c, 'tts.provider') === 'elevenlabs',
+  'tts.elevenlabs.model_id': c => getNested(c, 'tts.provider') === 'elevenlabs',
+  'tts.xai.voice_id': c => getNested(c, 'tts.provider') === 'xai',
+  'tts.xai.language': c => getNested(c, 'tts.provider') === 'xai',
+  'tts.minimax.model': c => getNested(c, 'tts.provider') === 'minimax',
+  'tts.minimax.voice_id': c => getNested(c, 'tts.provider') === 'minimax',
+  'tts.mistral.model': c => getNested(c, 'tts.provider') === 'mistral',
+  'tts.mistral.voice_id': c => getNested(c, 'tts.provider') === 'mistral',
+  'tts.gemini.model': c => getNested(c, 'tts.provider') === 'gemini',
+  'tts.gemini.voice': c => getNested(c, 'tts.provider') === 'gemini',
+  'tts.neutts.model': c => getNested(c, 'tts.provider') === 'neutts',
+  'tts.neutts.device': c => getNested(c, 'tts.provider') === 'neutts',
+  'tts.kittentts.model': c => getNested(c, 'tts.provider') === 'kittentts',
+  'tts.kittentts.voice': c => getNested(c, 'tts.provider') === 'kittentts',
+  'tts.piper.voice': c => getNested(c, 'tts.provider') === 'piper',
 }
 
 export const FIELD_LABELS: Record<string, string> = defineFieldCopy({
@@ -341,6 +381,7 @@ export const FIELD_LABELS: Record<string, string> = defineFieldCopy({
       language: 'Transcription Language'
     },
     openai: {
+      customProvider: 'OpenAI STT Custom Provider',
       model: 'OpenAI STT Model'
     },
     groq: {
@@ -486,6 +527,10 @@ export const FIELD_DESCRIPTIONS: Record<string, string> = defineFieldCopy({
   },
   stt: {
     enabled: 'Enable local or provider-backed speech transcription.',
+    openai: {
+      customProvider:
+        'Route the OpenAI STT provider through a custom_providers entry (OpenAI-compatible /audio/transcriptions endpoint, e.g. SiliconFlow). Blank = official OpenAI API.'
+    },
     elevenlabs: {
       languageCode: 'Optional ISO-639-3 language code. Blank lets ElevenLabs auto-detect.'
     }
@@ -567,8 +612,6 @@ export const SECTIONS: DesktopConfigSection[] = [
     icon: Mic,
     keys: [
       'tts.provider',
-      'stt.enabled',
-      'stt.provider',
       'voice.auto_tts',
       'tts.edge.voice',
       'tts.openai.model',
@@ -588,15 +631,10 @@ export const SECTIONS: DesktopConfigSection[] = [
       'tts.kittentts.model',
       'tts.kittentts.voice',
       'tts.piper.voice',
-      'stt.local.model',
-      'stt.local.language',
+      'stt.enabled',
+      'stt.provider',
+      'stt.openai.custom_provider',
       'stt.openai.model',
-      'stt.groq.model',
-      'stt.mistral.model',
-      'stt.elevenlabs.model_id',
-      'stt.elevenlabs.language_code',
-      'stt.elevenlabs.tag_audio_events',
-      'stt.elevenlabs.diarize',
       'voice.record_key',
       'voice.max_recording_seconds'
     ]

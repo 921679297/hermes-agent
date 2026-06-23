@@ -667,6 +667,25 @@ export function getGlobalModelOptions(opts?: { refresh?: boolean }): Promise<Mod
   })
 }
 
+export interface SttTestResult {
+  ok: boolean
+  transcript: string
+  provider: string
+  error: string
+}
+
+// Run a live STT transcription against the configured provider using a
+// built-in sample audio clip. Surfaces the full error message so the settings
+// UI can tell the user exactly why their STT config failed (wrong model name,
+// bad auth, unreachable endpoint) instead of just a generic "failed" title.
+export function testStt(): Promise<SttTestResult> {
+  return window.hermesDesktop.api<SttTestResult>({
+    ...profileScoped(),
+    path: '/api/stt/test',
+    method: 'POST'
+  })
+}
+
 export interface RecommendedDefaultModel {
   provider: string
   model: string

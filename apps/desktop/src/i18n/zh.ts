@@ -278,7 +278,50 @@ export const zh: Translations = {
       mcp: 'MCP',
       archivedChats: '已归档对话',
       about: '关于',
-      notifications: '通知'
+      notifications: '通知',
+      customProviders: '自定义提供方'
+    },
+    customProviders: {
+      title: '自定义模型提供方',
+      intro:
+        '添加命名的 OpenAI 兼容接口（或 Anthropic / Codex 协议 API）。每个提供方可在模型选择器中通过 custom:<名称> 选用。',
+      add: '添加提供方',
+      edit: '编辑',
+      delete: '删除',
+      save: '保存',
+      cancel: '取消',
+      test: '测试连接',
+      testing: '测试中…',
+      testOk: '连接成功，可用模型：',
+      testFailed: '无法连接该接口。',
+      empty: '暂无自定义提供方。点击“添加提供方”创建一个。',
+      active: '当前使用',
+      useCurrent: '设为当前模型',
+      setModelOk: name => `已将当前模型切换为 custom:${name}。`,
+      saving: '保存中…',
+      saved: '已保存',
+      loadFailed: '无法加载自定义提供方。',
+      saveFailed: '无法保存自定义提供方。',
+      confirmDelete: name => `删除自定义提供方“${name}”？此操作不可撤销。`,
+      fieldName: '名称',
+      hintName: '字母、数字、连字符或下划线，用作 custom:<名称>。',
+      fieldModel: '模型',
+      fieldBaseUrl: '接口地址',
+      fieldApiKey: 'API 密钥',
+      placeholderApiKey: 'sk-…（本地接口可留空）',
+      fieldApiMode: '协议',
+      apiModeDesc:
+        'chat_completions = OpenAI 兼容（默认）。codex_responses = Codex Responses API。anthropic_messages = Anthropic Messages API。',
+      modes: {
+        chat_completions: 'OpenAI',
+        codex_responses: 'Codex',
+        anthropic_messages: 'Anthropic'
+      },
+      errName: '请输入名称。',
+      errNameChars: '名称只能包含字母、数字、连字符和下划线。',
+      errDuplicate: '已存在同名提供方。',
+      errBaseUrl: '请输入接口地址。',
+      errModel: '请输入模型名称。'
     },
     notifications: {
       title: '通知',
@@ -349,6 +392,12 @@ export const zh: Translations = {
       toolViewDesc: '产品模式隐藏原始工具数据；技术模式显示完整输入/输出。',
       translucencyTitle: '窗口透明',
       translucencyDesc: '让整个窗口透出桌面。仅支持 macOS 和 Windows。',
+      fontScaleTitle: '字体大小',
+      fontScaleDesc: '缩放全部界面文字。默认偏小时可调大。',
+      fontScaleSmall: '小',
+      fontScaleDefault: '默认',
+      fontScaleLarge: '大',
+      fontScaleXLarge: '更大',
       product: '产品',
       productDesc: '易读的工具活动与简洁摘要。',
       technical: '技术',
@@ -434,6 +483,7 @@ export const zh: Translations = {
           language: '转写语言'
         },
         openai: {
+          customProvider: 'OpenAI STT 自定义提供方',
           model: 'OpenAI STT 模型'
         },
         groq: {
@@ -565,6 +615,9 @@ export const zh: Translations = {
       },
       stt: {
         enabled: '启用本地或提供方支持的语音转写。',
+        openai: {
+          customProvider: '将 OpenAI STT 提供方走自定义提供方（OpenAI 兼容的 /audio/transcriptions 端点，如 SiliconFlow）。留空 = 官方 OpenAI API。'
+        },
         elevenlabs: {
           languageCode: '可选的 ISO-639-3 语言代码。留空让 ElevenLabs 自动检测。'
         }

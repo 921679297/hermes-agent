@@ -3510,6 +3510,22 @@ def get_model_info(profile: Optional[str] = None):
         if not model_name:
             return dict(_EMPTY_MODEL_INFO, provider=provider)
 
+        # Thread custom_providers + the matching entry's api_key through to
+        # the resolver. Without custom_providers the per-model
+        # ``context_length`` overrides in custom_providers[].models.<id> are
+        # silently skipped (step 0b), and without the api_key the live
+        # /models endpoint probe (step 2) cannot authenticate against a
+        # custom gateway — both paths are required for accurate auto-detection
+        # on custom providers like Volcano ARK.
+        custom_providers = cfg.get("custom_providers") or []
+        resolved_api_key = ""
+        if base_url and isinstance(custom_providers, list):
+            _target = base_url.rstrip("/")
+            for _entry in custom_providers:
+                if isinstance(_entry, dict) and (_entry.get("base_url", "") or "").rstrip("/") == _target:
+                    resolved_api_key = str(_entry.get("api_key", "") or "")
+                    break
+
         # Resolve auto-detected context length (pass config_ctx=None to get
         # purely auto-detected value, then separately report the override)
         try:
@@ -3517,7 +3533,9 @@ def get_model_info(profile: Optional[str] = None):
             auto_ctx = get_model_context_length(
                 model=model_name,
                 base_url=base_url,
+                api_key=resolved_api_key,
                 provider=provider,
+                custom_providers=custom_providers,
                 config_context_length=None,  # ignore override — we want auto value
             )
         except Exception:
@@ -3585,6 +3603,59 @@ _AUX_TASK_SLOTS: Tuple[str, ...] = (
     "profile_describer",
     "curator",
 )
+
+
+@app.post("/api/stt/test")
+async def test_stt(profile: Optional[str] = None):
+    """Run a live STT transcription against the configured provider using a
+    short built-in sample audio clip.
+
+    Returns ``{ok, transcript, provider, error}`` so the settings UI can show
+    the user whether their STT config (provider + custom_provider + model)
+    actually works end-to-end, with a full error message instead of just a
+    title. The sample is a ~1s WAV with a faint tone — providers return an
+    empty/short transcript, which is fine; the goal is to confirm the
+    endpoint+auth+model are accepted.
+    """
+    import struct
+    import tempfile
+    import wave
+
+    with _profile_scope(profile):
+        try:
+            # Generate a 1-second 16kHz mono WAV with a low-amplitude tone.
+            # Real speech isn't needed — we only want to verify the request
+            # is accepted (auth + model + endpoint reachable).
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+                wav_path = tmp.name
+            with wave.open(wav_path, "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(16000)
+                import math
+                frames = b"".join(
+                    struct.pack("<h", int(1000 * math.sin(2 * math.pi * 220 * i / 16000)))
+                    for i in range(16000)
+                )
+                w.writeframes(frames)
+
+            from tools.transcription_tools import transcribe_audio
+
+            result = transcribe_audio(wav_path)
+            return {
+                "ok": bool(result.get("success")),
+                "transcript": str(result.get("transcript", "")),
+                "provider": str(result.get("provider", "")),
+                "error": str(result.get("error", "")) if not result.get("success") else "",
+            }
+        except Exception as exc:
+            _log.exception("POST /api/stt/test failed")
+            return {"ok": False, "transcript": "", "provider": "", "error": str(exc)}
+        finally:
+            try:
+                os.unlink(wav_path)
+            except Exception:
+                pass
 
 
 @app.get("/api/model/options")
@@ -4005,6 +4076,37 @@ def _denormalize_config_from_web(config: Dict[str, Any]) -> Dict[str, Any]:
             ctx_override = 0
 
     model_val = config.get("model")
+    # Defensive: a frontend bug once spread a bare string (e.g.
+    # "agnes-2.0-flash") into an object literal, producing a dict with
+    # numeric-string keys {'0':'a','1':'g',...}. That corrupted config.yaml
+    # and broke PUT /api/config with 422. Detect the signature (all-numeric
+    # keys, no 'default'/'provider'/'base_url') and rebuild a clean dict from
+    # disk so the corruption can't persist or spread.
+    if isinstance(model_val, dict):
+        known_keys = {"default", "name", "provider", "base_url", "api_key",
+                      "api_mode", "context_length", "transport"}
+        real_keys = [k for k in model_val if k in known_keys]
+        numeric_keys = [k for k in model_val if isinstance(k, str) and k.isdigit()]
+        if numeric_keys and not real_keys:
+            logger.warning(
+                "_denormalize_config_from_web: detected corrupted model dict "
+                "with %d char-indexed keys (string-spread bug); rebuilding "
+                "from disk", len(numeric_keys),
+            )
+            try:
+                disk_config = load_config()
+                disk_model = disk_config.get("model")
+                if isinstance(disk_model, dict):
+                    # Drop the char keys, keep disk's clean subkeys.
+                    config["model"] = {
+                        k: v for k, v in disk_model.items()
+                        if k not in numeric_keys
+                    }
+                else:
+                    config["model"] = {"default": ""}
+            except Exception:
+                config["model"] = {"default": ""}
+            model_val = config.get("model")
     if isinstance(model_val, str) and model_val:
         # Read the current disk config to recover model subkeys
         try:

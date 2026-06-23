@@ -2533,6 +2533,49 @@ function createActiveBackend(dashboardArgs) {
   }
 }
 
+// Launch the messaging gateway (QQ/Telegram/Discord/...) as a detached child
+// when the Electron desktop boots, so chat platforms are reachable without a
+// manual `hermes gateway run`. Idempotent: if a gateway is already running
+// (e.g. installed Scheduled Task), the CLI's `gateway run` detects the lock
+// and exits cleanly, so a duplicate spawn is harmless.
+let gatewayLaunched = false
+function launchGatewayIfNeeded(root, env) {
+  if (gatewayLaunched) return
+  gatewayLaunched = true
+  try {
+    // Prefer pythonw.exe (no console window) so the gateway doesn't pop up a
+    // visible terminal. Fall back to the regular python if pythonw is absent.
+    let python = findPythonForRoot(root) || findSystemPython()
+    if (!python) {
+      rememberLog('[gateway] no python found — skipping gateway launch')
+      return
+    }
+    const pythonw = path.join(path.dirname(python), 'pythonw.exe')
+    if (fileExists(pythonw)) {
+      python = pythonw
+    }
+    const gatewayEnv = { ...env, HERMES_GATEWAY_DETACHED: '1' }
+    // Detached + unref'd + stdio ignored + pythonw: the gateway runs silently
+    // in the background with NO visible window, and outlives the Electron
+    // process (not killed when the desktop quits).
+    const child = spawn(python, ['-m', 'hermes_cli.main', 'gateway', 'run'], {
+      cwd: root,
+      env: gatewayEnv,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+      shell: false
+    })
+    child.on('error', err => {
+      rememberLog(`[gateway] launch failed: ${err.message}`)
+    })
+    child.unref()
+    rememberLog(`[gateway] launched in background (pid=${child.pid || 'n/a'}, python=${path.basename(python)})`)
+  } catch (err) {
+    rememberLog(`[gateway] launch exception: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
 function resolveHermesBackend(dashboardArgs) {
   // 1. Explicit override -- HERMES_DESKTOP_HERMES_ROOT points at a developer
   //    checkout. Honour it as-is (no bootstrap; the user is driving).
@@ -2559,6 +2602,25 @@ function resolveHermesBackend(dashboardArgs) {
   //    (applyUpdates -> git pull) or `hermes update` from the CLI.
   if (isBootstrapComplete()) {
     return createActiveBackend(dashboardArgs)
+  }
+
+  // 3b. Local source fallback — when the packaged app can't find an installed
+  //     backend (bootstrap incomplete / hermes_cli not on the system Python's
+  //     path), fall back to a known local source checkout if one exists. This
+  //     lets a source-built installer work without a separate backend install.
+  const localSourceCandidates = [
+    'D:\\Administrator\\hanakovideoagent\\hermes-agent-main',
+    path.join(process.env.LOCALAPPDATA || '', 'hermes', 'hermes-agent'),
+    path.join(process.env.USERPROFILE || process.env.HOME || '', '.hermes', 'hermes-agent')
+  ]
+  for (const candidate of localSourceCandidates) {
+    if (candidate && isHermesSourceRoot(candidate)) {
+      const backend = createPythonBackend(candidate, `Hermes source at ${candidate}`, dashboardArgs)
+      if (backend) {
+        rememberLog(`[boot] Using local source fallback at ${candidate}`)
+        return backend
+      }
+    }
   }
 
   // 4. Existing `hermes` on PATH -- installed via install.ps1 / install.sh from
@@ -5203,6 +5265,9 @@ async function startHermes() {
     await advanceBootProgress('backend.wait', 'Waiting for Hermes backend to become ready', 90)
     await Promise.race([waitForHermes(baseUrl, token), backendStartFailed])
     backendReady = true
+    // Launch the messaging gateway (QQ/Telegram/...) now that the backend is
+    // up and config/.env is loadable. Detached so it survives desktop quit.
+    launchGatewayIfNeeded(backend.root, backend.env)
     const authToken = await adoptServedDashboardToken(baseUrl, token, {
       // The exit/error handlers null hermesProcess when the child dies.
       childAlive: () => hermesProcess !== null && hermesProcess.exitCode === null && !hermesProcess.killed,

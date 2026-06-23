@@ -884,6 +884,25 @@ def fetch_endpoint_model_metadata(
     return {}
 
 
+def _normalize_model_id_for_match(model: str) -> str:
+    """Normalize a model id for fuzzy endpoint-metadata matching.
+
+    Custom-provider aliases often use dots where the underlying gateway's
+    dated model ids use hyphens (e.g. user alias ``doubao-seed-2.0-pro`` vs
+    Volcano ARK id ``doubao-seed-2-0-pro-260215``). Normalizing dots to
+    hyphens lets the substring match succeed so the live ``context_window``
+    from the gateway's ``/models`` response is used instead of falling back
+    to a hardcoded default. Trailing date/version suffixes (``-YYMMDD`` and
+    ``-vN``) are stripped so an alias matches its base model id.
+    """
+    s = (model or "").strip().lower()
+    s = s.replace(".", "-")
+    # Strip trailing -YYMMDD (8 digits) and -vN version tags.
+    s = re.sub(r"-v\d+$", "", s)
+    s = re.sub(r"-\d{8}$", "", s)
+    return s
+
+
 def _resolve_endpoint_context_length(
     model: str,
     base_url: str,
@@ -896,10 +915,40 @@ def _resolve_endpoint_context_length(
         if len(endpoint_metadata) == 1:
             matched = next(iter(endpoint_metadata.values()))
         else:
+            # Exact substring match first (preserves prior behaviour for
+            # genuinely substring-named aliases).
             for key, entry in endpoint_metadata.items():
                 if model in key or key in model:
                     matched = entry
                     break
+            # Fall back to a normalized comparison that treats '.' and '-'
+            # as equivalent and ignores trailing date/version suffixes.
+            # This catches the common case where a user-defined alias uses
+            # dotted version separators (e.g. ``doubao-seed-2.0-pro``) but
+            # the gateway exposes only hyphenated dated ids
+            # (e.g. ``doubao-seed-2-0-pro-260215``).
+            if not matched:
+                norm_model = _normalize_model_id_for_match(model)
+                if norm_model and norm_model != model.lower():
+                    best_key = None
+                    best_key_len = 0
+                    for key, entry in endpoint_metadata.items():
+                        norm_key = _normalize_model_id_for_match(key)
+                        if not norm_key:
+                            continue
+                        if norm_model in norm_key or norm_key in norm_model:
+                            # Prefer the longest matching key so a base id
+                            # (e.g. ``doubao-seed-2-0-pro``) wins over a
+                            # shorter catch-all (e.g. ``doubao``).
+                            if len(norm_key) > best_key_len:
+                                best_key = key
+                                best_key_len = len(norm_key)
+                                matched = entry
+                    if matched:
+                        logger.debug(
+                            "Endpoint context match for %r via normalized id %r -> %r",
+                            model, norm_model, best_key,
+                        )
     if matched:
         context_length = matched.get("context_length")
         if isinstance(context_length, int):

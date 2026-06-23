@@ -1820,7 +1820,17 @@ def list_authenticated_providers(
                     from hermes_cli.models import fetch_api_models
                     live_models = fetch_api_models(api_key, api_url)
                     if live_models:
-                        models_list = live_models
+                        # Union the live catalog with any models the user
+                        # explicitly configured (``default_model``/``model``
+                        # or ``models:`` list). Some gateways serve a model
+                        # by name without listing it under /models (e.g.
+                        # Volcano ARK serves glm-5.2 via the coding endpoint
+                        # but /models omits it), so an explicit config entry
+                        # must survive live discovery rather than be replaced
+                        # by it. Configured entries keep their ordering first.
+                        _live_set = set(live_models)
+                        _preserved = [m for m in models_list if m not in _live_set]
+                        models_list = _preserved + live_models
                 except Exception:
                     pass
 
@@ -2029,7 +2039,12 @@ def list_authenticated_providers(
             # set. The built-in row carries the curated model list, correct
             # auth wiring, and canonical slug — keep it and hide the shadow.
             _grp_url_norm = _pair_key[1]
-            if _grp_url_norm and _grp_url_norm in _builtin_endpoints:
+            # If the user explicitly set an api_key on this custom provider
+            # entry, treat it as intentional and keep it visible even when the
+            # base_url collides with a built-in endpoint. Without an api_key
+            # we still prefer the built-in row to avoid duplicates for
+            # env-var-only configurations.
+            if _grp_url_norm and _grp_url_norm in _builtin_endpoints and not api_key:
                 continue
             # Live model discovery from custom provider endpoints (matches
             # Section 3 behavior for user ``providers:`` entries).
@@ -2067,8 +2082,20 @@ def list_authenticated_providers(
 
                     live_models = fetch_api_models(api_key, api_url)
                     if live_models:
-                        grp["models"] = live_models
-                        grp["total_models"] = len(live_models)
+                        # Union the live catalog with any models the user
+                        # explicitly configured (top-level ``model:`` or
+                        # ``models:`` list). Some gateways expose a callable
+                        # model by name even when their /models endpoint omits
+                        # it (e.g. Volcano ARK serves glm-5.2 via the coding
+                        # endpoint but doesn't list it under /models), so an
+                        # explicit config entry must survive live discovery
+                        # rather than be replaced by it. Configured entries
+                        # keep their ordering at the front of the list.
+                        _configured = grp["models"]
+                        _live_set = set(live_models)
+                        _preserved = [m for m in _configured if m not in _live_set]
+                        grp["models"] = _preserved + live_models
+                        grp["total_models"] = len(grp["models"])
                 except Exception:
                     pass
             results.append({

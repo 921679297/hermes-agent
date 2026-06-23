@@ -8,6 +8,7 @@ import { triggerHaptic } from '@/lib/haptics'
 import { Check, Download, Loader2, Palette, Trash2 } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { $activeGatewayProfile, $profiles, normalizeProfileKey } from '@/store/profile'
+import { $fontScale, setFontScale } from '@/store/font-scale'
 import { $toolViewMode, setToolViewMode } from '@/store/tool-view'
 import { $translucency, setTranslucency } from '@/store/translucency'
 import { useTheme } from '@/themes/context'
@@ -137,6 +138,7 @@ export function AppearanceSettings() {
   const { themeName, mode, availableThemes, setTheme, setMode } = useTheme()
   const toolViewMode = useStore($toolViewMode)
   const translucency = useStore($translucency)
+  const fontScale = useStore($fontScale)
   const profiles = useStore($profiles)
   const activeProfileKey = normalizeProfileKey(useStore($activeGatewayProfile))
   const a = t.settings.appearance
@@ -209,6 +211,49 @@ export function AppearanceSettings() {
             }
             description={a.translucencyDesc}
             title={a.translucencyTitle}
+          />
+
+          <ListRow
+            action={
+              <div className="flex items-center gap-3">
+                <input
+                  aria-label={a.fontScaleTitle}
+                  className="h-1 w-40 cursor-pointer appearance-none rounded-full bg-(--ui-stroke-tertiary)"
+                  max={1.4}
+                  min={0.9}
+                  onChange={event => {
+                    triggerHaptic('selection')
+                    setFontScale(Number(event.target.value))
+                  }}
+                  step={0.05}
+                  style={{ accentColor: 'var(--dt-primary)' }}
+                  type="range"
+                  value={fontScale}
+                />
+                <span className="w-9 text-right text-[length:var(--conversation-caption-font-size)] tabular-nums text-(--ui-text-tertiary)">
+                  {Math.round(fontScale * 100)}%
+                </span>
+              </div>
+            }
+            below={
+              <div className="mt-3">
+                <SegmentedControl
+                  onChange={id => {
+                    triggerHaptic('selection')
+                    setFontScale(Number(id))
+                  }}
+                  options={[
+                    { id: '0.9', label: a.fontScaleSmall },
+                    { id: '1', label: a.fontScaleDefault },
+                    { id: '1.15', label: a.fontScaleLarge },
+                    { id: '1.3', label: a.fontScaleXLarge }
+                  ]}
+                  value={String(fontScale)}
+                />
+              </div>
+            }
+            description={a.fontScaleDesc}
+            title={a.fontScaleTitle}
           />
 
           <ListRow

@@ -361,6 +361,17 @@ function groupModels(
       shown = new Set(
         allFamilies.filter(family => visible.has(modelVisibilityKey(provider.slug, family.id))).map(family => family.id)
       )
+      // Custom/user-defined providers (custom:<name>) are ones the user
+      // explicitly configured. If the visibility set has no entry for such a
+      // provider — e.g. it was added after the user last customized visibility,
+      // or a stale React Query cache didn't include it when visibility was
+      // resolved — fall back to the curated top-N so the provider and its
+      // models are never hidden from the very menu where they'd be picked.
+      // Built-in providers keep strict visibility (the user may have
+      // intentionally collapsed them).
+      if (shown.size === 0 && provider.is_user_defined) {
+        shown = new Set(allFamilies.slice(0, DEFAULT_VISIBLE_PER_PROVIDER).map(family => family.id))
+      }
     } else {
       // Default: curated top-N families per provider.
       shown = new Set(allFamilies.slice(0, DEFAULT_VISIBLE_PER_PROVIDER).map(family => family.id))

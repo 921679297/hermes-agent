@@ -1852,6 +1852,12 @@ DEFAULT_CONFIG = {
         },
         "openai": {
             "model": "whisper-1",  # whisper-1, gpt-4o-mini-transcribe, gpt-4o-transcribe
+            # Name of a custom_providers entry (e.g. "custom:guijiliudong") whose
+            # OpenAI-compatible /audio/transcriptions endpoint should be used
+            # instead of the official OpenAI API. Empty = use OpenAI direct /
+            # stt.openai.api_key+base_url / managed gateway (see
+            # tools/transcription_tools.py::_resolve_openai_audio_client_config).
+            "custom_provider": "",
         },
         "mistral": {
             "model": "voxtral-mini-latest",  # voxtral-mini-latest, voxtral-mini-2602
